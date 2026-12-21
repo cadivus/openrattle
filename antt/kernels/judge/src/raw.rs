@@ -282,8 +282,11 @@ mod libc {
     /// The granularity that a module's memory grows in.
     const PAGE: usize = 64 << 10;
 
-    /// What a mapping of that many bytes may hold: every byte of a module's memory, since past 4 GiB there is none.
-    const ROOM: u64 = 1 << 32;
+    /// The address space this module reports: nothing is reserved ahead of its use, so what a session sets
+    /// aside is memory it holds, and a browser tab is what the figure is for. It is what
+    /// `antt-appendvec`'s wasm `sys` reports for the same module (`ADDRESS_SPACE` there), and it must not
+    /// pass `usize::MAX`, which is 4 GiB — 1 at this width.
+    const ROOM: u64 = 1 << 30;
 
     #[expect(non_camel_case_types)]
     pub struct rlimit {

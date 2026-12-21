@@ -94,9 +94,7 @@ files:
   - {"path": "antt/docs/debug-only-checks.md", "change": "edited", "why": "The `reserve.rs` row follows the release into the per-OS `sys` module"}
   - {"path": "antt/crates/antt/tests/cli_cache_on_trust.rs", "change": "edited", "why": "Skip the `/dev/full` case off Linux"}
   - {"path": "antt/crates/antt/tests/cli_streams_that_cannot_be_written.rs", "change": "edited", "why": "Skip the `/dev/full` and `ulimit -v` cases on macOS; Windows: leave out the case that needs a shell, and write an editor's URI (#289)"}
-  - {"path": "antt/devloop.sh", "change": "edited", "why": "`DEVLOOP_SERIAL=1`, so the landing gate fits a 16 GB free runner"}
   - {"path": "antt/docs/README.md", "change": "edited", "why": "Index rows for the macOS build page, the first-proof tutorial and the Windows build id"}
-  - {"path": "antt/devloop.sh", "change": "edited", "why": "`DEVLOOP_SERIAL=1`, so the landing gate fits a 16 GB free runner; a Miri record as `miri.sh` writes it in this tree is taken"}
   - {"path": "antt/docs/README.md", "change": "edited", "why": "Index rows for the macOS build page and the first-proof tutorial"}
   - {"path": "antt/tools/long-mismatches/long_mismatches.py", "change": "edited", "why": "Self-test stand-ins signalled by a marker file, not an environment variable"}
   - {"path": "antt/tools/paste-back/paste_back.py", "change": "edited", "why": "Same as above"}
@@ -561,7 +559,7 @@ files:
   - {"path": "rattle/library/third_party/rust/core/src/macros.rt", "change": "edited", "why": "Declare the built-in `include_bytes!` (#231)"}
   - {"path": "rattle/tests/dialect/scopes/src/literals.rs", "change": "edited", "why": "Test `include_bytes!` on bytes that are not text (#231)"}
   - {"path": "rattle/tests/unproved/sessions.sh", "change": "edited", "why": "Test an incremental rebuild after an included byte file changes (#231)"}
-  - {"path": "antt/kernels/judge/src/raw.rs", "change": "edited", "why": "wasm32: the memory calls (`mmap`, `munmap`, `madvise`, `getrlimit`, `sysconf`) over Rust's allocator, in the place the Windows ones take; a `mmap` at a chosen address is granted inside an allocation made before, which is how a heap grows in place there (docs/building-for-wasm.md)"}
+  - {"path": "antt/kernels/judge/src/raw.rs", "change": "edited", "why": "wasm32: the memory calls (`mmap`, `munmap`, `madvise`, `getrlimit`, `sysconf`) over Rust's allocator, in the place the Windows ones take; a `mmap` at a chosen address is granted inside an allocation made before, which is how a heap grows in place there, and `getrlimit` reports the 1 GiB a module is told it has, which is what its hands may grow within (docs/building-for-wasm.md)"}
   - {"path": "antt/kernels/judge/src/lib.rs", "change": "edited", "why": "wasm32: its default `panic = \"abort\"` leaves a module no unwinding for a limit to reach a door with, so the guard that refuses an abort build excepts that target, and says what a limit does there"}
   - {"path": "antt/kernels/proved/store/src/raw.rs", "change": "edited", "why": "wasm32: the same three memory calls over Rust's allocator; the 48-bit address check and the packed lengths read their words as `u64`, which a 32-bit `usize` cannot shift by 32 or 48"}
   - {"path": "antt/kernels/proved/store/src/hint.rs", "change": "edited", "why": "wasm32: the far addresses a heap tries first are computed in `u64` and converted, since a 32-bit address space has none of them"}
@@ -570,6 +568,11 @@ files:
   - {"path": "antt/crates/antt-core/Cargo.toml", "change": "edited", "why": "wasm32: mimalloc is C that asks a process for what a module has not, so it is a dependency of this crate on every target but wasm"}
   - {"path": "antt/crates/antt-core/src/main.rs", "change": "edited", "why": "wasm32: the global allocator is mimalloc only where mimalloc is built, and `std`'s serves there"}
   - {"path": "antt/crates/antt-meter/src/lib.rs", "change": "edited", "why": "wasm32: no file opens there, so the `/proc` reads say none; and a module has no threads, so `run` takes the work on the calling thread instead of spawning one, with nothing looking at what the module holds while it runs"}
-  - {"path": "antt/crates/antt-appendvec/src/reserve.rs", "change": "edited", "why": "wasm32: a fourth `sys`, a reservation that is an allocation of the whole since there is no address space to set aside and no page to commit (docs/building-for-wasm.md)"}
+  - {"path": "antt/crates/antt-appendvec/src/reserve.rs", "change": "edited", "why": "wasm32: a fourth `sys`, a reservation that is an allocation of the whole since there is no address space to set aside and no page to commit, and a session sized as if the space were 1 GiB (docs/building-for-wasm.md)"}
   - {"path": "antt/crates/antt-values/src/raw.rs", "change": "edited", "why": "wasm32: the same memory calls over Rust's allocator as the judge's `raw.rs` has"}
   - {"path": "antt/crates/antt-values/src/lib.rs", "change": "edited", "why": "wasm32: the guard that refuses an abort build excepts that target, as the judge's does"}
+  - {"path": "antt/crates/antt-core/src/lib.rs", "change": "edited", "why": "The checker takes texts where it took files, prints into a buffer where it printed to standard output, and can return where it ended a process: `check_texts` and `Told`, which is what a wasm module calls (antt-web, docs/building-for-wasm.md); on wasm32 the stack it measures against is the module's own"}
+  - {"path": "antt/crates/antt-core/src/direct.rs", "change": "edited", "why": "wasm32: the time an item was being checked is a `Moment`, which reads as no time where there is no clock (docs/building-for-wasm.md)"}
+  - {"path": "antt/crates/antt-text/src/session.rs", "change": "edited", "why": "wasm32: the preparing and per-item spans a pass reports are measured in `antt_terms::moment::Moment`, since `Instant::now` panics in a module"}
+  - {"path": "antt/crates/antt-text/src/pool.rs", "change": "edited", "why": "wasm32: a load's beginning is a `Moment`, as in `session.rs`"}
+  - {"path": "antt/crates/antt-terms/src/lib.rs", "change": "edited", "why": "`pub mod moment`: `Moment`, the clock where a target has one and no time at all where it has none (docs/building-for-wasm.md)"}

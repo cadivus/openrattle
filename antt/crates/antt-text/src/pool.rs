@@ -63,9 +63,10 @@ use antt_terms::globals::{Checking, ItemRef, PreparedItem, TaskCost, Worker};
 const HELPER_STACK_BYTES: usize = antt_terms::STACK_BYTES;
 use crate::hashed::Map;
 use crate::refusal::Refusal;
+use antt_terms::moment::Moment;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Which ready item a free thread takes, and how eagerly sleepers are woken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -191,7 +192,7 @@ struct Load {
     /// Helper threads this load has started (the pool's earlier ones cost it nothing).
     threads_started: usize,
     rng: u64,
-    began: Instant,
+    began: Moment,
 }
 
 /// One item, taken: what a thread checks next, away from the lock, with the [`Worker`] of its
@@ -475,7 +476,7 @@ fn enqueue<'p>(
     st.loads += 1;
     st.load = Some(Load {
         serial,
-        began: Instant::now(),
+        began: Moment::now(),
         ..load
     });
     ticket.caller.serial = Some(serial);
@@ -823,7 +824,7 @@ impl Load {
                 Schedule::Chaos { seed, .. } => seed | 1,
                 Schedule::Fifo => 1,
             },
-            began: Instant::now(),
+            began: Moment::now(),
         }
     }
 
@@ -899,7 +900,7 @@ impl Load {
             threads: self.threads,
             started,
             available,
-            wall: self.began.elapsed(),
+            wall: self.began.since(),
             checking: Duration::from_micros(self.results.iter().map(|c| micros_of(c) as u64).sum()),
             critical_path: Duration::from_micros(longest.into_iter().max().unwrap_or(0) as u64),
         };
@@ -915,7 +916,7 @@ impl Task {
         if !pause.is_zero() {
             std::thread::sleep(pause);
         }
-        let t0 = Instant::now();
+        let t0 = Moment::now();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let outcome = worker.check(item);
             let verdict = outcome.verdict.map_err(|refused| {
@@ -927,7 +928,7 @@ impl Task {
             });
             (verdict, outcome.cost)
         }));
-        let micros = t0.elapsed().as_micros();
+        let micros = t0.since().as_micros();
         let checked = match outcome {
             Ok((Ok(()), cost)) => Checked::Admitted { micros, cost },
             Ok((Err((error, unworded)), cost)) => Checked::Rejected {
@@ -961,6 +962,7 @@ mod tests {
     use antt_terms::Globals;
     use antt_terms::level::Level;
     use antt_terms::syntax::Tm;
+    use std::time::Instant;
 
     /// `n` independent definitions `dₖ : Type 1 = Type 0`, prepared in order.
     fn wide_load(g: &mut Globals, n: usize) -> Vec<PreparedItem> {
