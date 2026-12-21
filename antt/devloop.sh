@@ -516,8 +516,8 @@ if grep -E '^antt-(elab|formats|matches|refiner|tactics|tree|values) ' <<<"$CORE
 fi
 echo "   ok"
 
-echo "== each library and program forbids unsafe code, but for six"
-MAY="crates/antt-appendvec/src/lib.rs kernels/judge/src/lib.rs crates/antt-process-sys/src/lib.rs crates/antt-values/src/lib.rs kernels/proved/src/lib.rs kernels/proved/store/src/lib.rs "
+echo "== each library and program forbids unsafe code, but for seven"
+MAY="crates/antt-appendvec/src/lib.rs kernels/judge/src/lib.rs crates/antt-process-sys/src/lib.rs crates/antt-values/src/lib.rs crates/antt-web/src/lib.rs kernels/proved/src/lib.rs kernels/proved/store/src/lib.rs "
 FORBID='^#!\[forbid(unsafe_code)\]$'
 MAY=$(xargs -n 1 <<<"$MAY" | LC_ALL=C sort | tr '\n' ' ')
 mapfile -t ROOTS < <(find crates kernels tools/agda2antt -path '*/src/lib.rs' -o -path '*/src/main.rs' -o -path '*/src/bin/*.rs')

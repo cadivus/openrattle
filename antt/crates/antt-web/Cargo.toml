@@ -1,0 +1,18 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+
+# The module a browser page loads (antt/web, docs/building-for-wasm.md): the checker, behind a host interface of one file.
+[package]
+name = "antt-web"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# (something for a host to load, not something for another crate to link)
+crate-type = ["cdylib"]
+
+[dependencies]
+antt-core = { path = "../antt-core" }
+
+[lints]
+workspace = true

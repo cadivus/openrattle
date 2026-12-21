@@ -1,0 +1,12 @@
+-- Lists, and how long one is: checked from nothing.
+
+data List (A : Type 0) : Type 0 where
+  nil  : List A
+  cons : A → List A → List A
+
+data ℕ : Type 0 where
+  zero : ℕ
+  suc  : ℕ → ℕ
+
+length : (A : Type 0) → List A → ℕ
+length = λ A xs. elim List {0} A (λ _. ℕ) zero (λ x _ n. suc n) xs
