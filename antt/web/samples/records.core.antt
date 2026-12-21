@@ -1,0 +1,18 @@
+-- Records, and a field taken out of one.
+
+data ℕ : Type 0 where
+  zero : ℕ
+  suc  : ℕ → ℕ
+
+record Pair : Type 0 where
+  fst : ℕ
+  snd : ℕ
+
+swap : Pair → Pair
+swap = λ p. record {fst = p.snd; snd = p.fst}
+
+one : ℕ
+one = suc zero
+
+t : Pair
+t = swap (record {fst = one; snd = zero})

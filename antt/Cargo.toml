@@ -70,7 +70,7 @@ unused_imports = "warn"
 unused_lifetimes = "warn"
 
 # Only Cargo reads this table, so each library and program also says #![forbid(unsafe_code)] at its own root.
-# Six do not: antt-appendvec, antt-judge and antt-values (each for one file, and four calls of the judge's), antt-process-sys, antt-proved-store and its caller antt-proved.
+# Seven do not: antt-appendvec, antt-judge and antt-values (each for one file, and four calls of the judge's), antt-process-sys, antt-proved-store and its caller antt-proved, and antt-web (for one file: the wasm module's host interface, whose exported symbols cannot be written without it — antt/web, docs/building-for-wasm.md).
 # devloop.sh checks that.
 unsafe_code = "deny"
 

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Modified by the Open Rattle contributors, 2026. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnTT · checker in the browser</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --ink: #777; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif; }
+  header { display: flex; align-items: baseline; gap: .75rem; padding: .9rem 1.2rem; border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 1rem; font-weight: 650; letter-spacing: .01em; }
+  header p { margin: 0; color: var(--ink); font-size: .85rem; }
+  main { display: grid; grid-template-columns: 1fr 1fr; height: calc(100vh - 3.1rem); }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } }
+  section { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
+  section:last-child { border-right: 0; }
+  .bar { display: flex; align-items: center; gap: .6rem; padding: .6rem .8rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  select, button { font: inherit; padding: .3rem .55rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  button { cursor: pointer; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: progress; }
+  #status { font-size: .85rem; color: var(--ink); }
+  #status.pass { color: #15803d; } #status.no { color: #b91c1c; } #status.limit { color: #b45309; }
+  textarea, pre { flex: 1; margin: 0; padding: .9rem 1rem; border: 0; overflow: auto; font: 13.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+  textarea { resize: none; background: transparent; color: inherit; }
+  pre { white-space: pre-wrap; word-break: break-word; }
+  footer { padding: .5rem 1rem; border-top: 1px solid var(--line); color: var(--ink); font-size: .8rem; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AnTT in the browser</h1>
+  <p>the checker, built for wasm32 and asked by this page — a core text in, what a pass said out</p>
+</header>
+<main>
+  <section>
+    <div class="bar">
+      <button id="check" type="button">Check</button>
+      <select id="sample" aria-label="sample texts">
+        <option value="length.core.antt">length.core.antt</option>
+        <option value="records.core.antt">records.core.antt</option>
+        <option value="unbound.core.antt">unbound.core.antt (a refusal)</option>
+      </select>
+      <span id="status">starting</span>
+    </div>
+    <textarea id="src" spellcheck="false" aria-label="the text to check"></textarea>
+  </section>
+  <section>
+    <div class="bar"><strong>what the pass said</strong></div>
+    <pre id="out" aria-live="polite"></pre>
+  </section>
+</main>
+<footer>
+  Prototype: the checker is the <code>antt-core</code> binary's, with the kernel it takes by default on this
+  target, and the core texts it reads are the ones it can be given without files. Limits end a pass with a
+  message; nothing here is a verified build (<a href="../docs/building-for-wasm.md">docs/building-for-wasm.md</a>).
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

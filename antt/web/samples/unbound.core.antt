@@ -1,0 +1,8 @@
+-- A name that nothing declares: a refusal, to see what one looks like.
+
+data Bool : Type 0 where
+  tt : Bool
+  ff : Bool
+
+not : Bool → Bool
+not = λ b. elim Bool {0} (λ _. Bool) ff tt (and b)
