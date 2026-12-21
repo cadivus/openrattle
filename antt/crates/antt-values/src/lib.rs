@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 
 //! The values of the elaborator (docs/elaborator/crates.md): the evaluator, conversion and typing rules of `antt-judge`,
 //! copied, with blanks, a read-back to terms, and a writer of the wire's bytes. It is a copy so that the kernel links no
@@ -17,7 +18,8 @@
 #![deny(unsafe_code)]
 #![allow(clippy::type_complexity)]
 
-#[cfg(panic = "abort")]
+// (the same case as antt-judge's guard: see the comment there, and docs/building-for-wasm.md)
+#[cfg(all(panic = "abort", not(target_family = "wasm")))]
 compile_error!("a limit unwinds to whoever catches it: antt-values needs panic = \"unwind\"");
 
 mod audit;

@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 
 //! The reservation under an [`AppendVec`](crate::AppendVec): `cap` bytes of address space
 //! mapped `PROT_NONE` — committed nowhere, charged against no overcommit limit in any Linux
@@ -344,6 +345,68 @@ mod sys {
     }
 }
 
+/// wasm32 has neither `mmap` nor `VirtualAlloc`: no address space is set aside before it is used,
+/// and no page has protections that another call could change. So a reservation is an allocation
+/// of the whole region, zeroed and readable-writable at once, and `commit` only moves the
+/// frontier — as it does under Miri. What the room for it is, the allocator knows; a region larger
+/// than the module's memory can grow to fails HERE, at reservation, and is reported as
+/// [`ReserveError::Refused`].
+#[cfg(not(any(unix, windows)))]
+mod sys {
+    /// The granularity that a wasm module's memory grows in.
+    const PAGE: usize = 64 << 10;
+
+    /// What a module has for its memory, since a host gives a module nothing to reserve: 1 GiB, a
+    /// quarter of which a session's tables may ask for. A reservation here is taken whole, so what
+    /// is asked for is the memory used; `--arena-nodes` asks for another.
+    pub(super) fn address_space_limit() -> Option<usize> {
+        Some(1 << 30)
+    }
+
+    pub(super) fn is_address_space_errno(errno: i32) -> bool {
+        errno == ENOMEM
+    }
+
+    /// `mmap`'s `ENOMEM`.
+    const ENOMEM: i32 = 12;
+
+    /// Allocate `len` zeroed bytes, page-aligned; `Err(ENOMEM)` if the allocator has no such room.
+    pub(super) fn reserve(len: usize, _accessible: bool) -> Result<*mut u8, i32> {
+        // SAFETY: the layout has a size above zero (`Region::reserve` rounds one byte up to a
+        // page) and a power-of-two alignment.
+        let p = unsafe { std::alloc::alloc_zeroed(layout(len)) };
+        if p.is_null() {
+            return Err(ENOMEM);
+        }
+        Ok(p)
+    }
+
+    /// Nothing to ask: the whole region is readable-writable from `reserve`.
+    ///
+    /// # Safety
+    /// The range lies inside one allocation `reserve` made.
+    pub(super) unsafe fn commit(_p: *mut u8, _len: usize) -> Result<(), i32> {
+        Ok(())
+    }
+
+    /// Free a whole region `reserve` made.
+    ///
+    /// # Safety
+    /// `p`/`len` are exactly what `reserve` returned and was given, and nothing uses it after.
+    pub(super) unsafe fn release(p: *mut u8, len: usize) {
+        // SAFETY: per the caller's contract, with the layout `reserve` used.
+        unsafe { std::alloc::dealloc(p, layout(len)) };
+    }
+
+    fn layout(len: usize) -> std::alloc::Layout {
+        std::alloc::Layout::from_size_align(len, PAGE).expect("a reservation's size and alignment")
+    }
+
+    pub(super) fn page_size() -> usize {
+        PAGE
+    }
+}
+
 /// One anonymous private mapping: `len` bytes (whole pages) from `start`, of which the first
 /// `writable` (whole pages) are `PROT_READ | PROT_WRITE` and the rest
 /// `PROT_NONE` (under Miri all of it is accessible: see `MIRI`). Unmapped on drop.
@@ -468,6 +531,7 @@ fn page_size() -> usize {
     sys::page_size()
 }
 
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }

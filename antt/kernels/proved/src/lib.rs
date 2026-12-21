@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 
 //! antt-judge's calls (wire.md), over the proved kernel.
 //!
@@ -153,7 +154,8 @@ fn untold() -> Told {
     }
 }
 
-#[cfg(not(panic = "unwind"))]
+// (the same case as antt-judge's guard: see the comment there, and docs/building-for-wasm.md)
+#[cfg(all(not(panic = "unwind"), not(target_family = "wasm")))]
 compile_error!("a refusal of this kernel unwinds, so build it with panic = \"unwind\"");
 
 #[inline(never)]

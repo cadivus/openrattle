@@ -1,5 +1,6 @@
 # Copyright 2026 Anthropic PBC
 # SPDX-License-Identifier: Apache-2.0
+# Modified by the Open Rattle contributors, 2026.
 
 # A checker with no elaborator: a kernel of your choice checks core texts and checked files again, and prints what a theorem states and rests on.
 [package]
@@ -14,6 +15,10 @@ antt-native = { path = "../antt-native" }
 antt-proved = { path = "../../kernels/proved" }
 antt-terms = { path = "../antt-terms" }
 antt-text = { path = "../antt-text" }
+
+# The process allocator. A wasm module is not a process and has no threads: mimalloc is C that asks the
+# system for neither what a browser gives, so a wasm build takes the allocator that comes with std.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
 mimalloc.workspace = true
 
 [dev-dependencies]

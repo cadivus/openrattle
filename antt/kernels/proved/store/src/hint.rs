@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 
 //! Safe code of which the proof assumes nothing: whatever it answers is checked, or only costs time.
 
@@ -237,16 +238,15 @@ pub fn places(bytes: usize) -> impl Iterator<Item = (usize, usize)> {
         if bytes > FIRST { room() } else { None },
         RandomState::new(),
     );
-    // (128 GiB apart, and closer as the tries fail)
+    // (128 GiB apart, and closer as the tries fail; a 32-bit address space has no such address, and
+    // `try_from` says so)
     let far = move |k: usize| {
-        (
-            1 << 45 | dice.hash_one(k) as usize >> 19 & usize::MAX << (37 - k / 16),
-            FIRST,
-        )
+        let at = 1u64 << 45 | dice.hash_one(k) >> 19 & u64::MAX << (37 - k / 16);
+        usize::try_from(at).ok().map(|at| (at, FIRST))
     };
     let whole = left.map_or(bytes, |left| bytes.min(left / 16));
     let sizes = std::iter::successors(Some(whole), |&size| (size >= 1 << 22).then_some(size / 4));
     (0..left.map_or(0, |_| 128))
-        .map(far)
+        .filter_map(far)
         .chain(sizes.map(|size| (0, size)))
 }

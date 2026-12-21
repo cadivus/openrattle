@@ -34,9 +34,12 @@ use std::io::Read;
 use std::path::Path;
 #[cfg(test)]
 use std::sync::atomic::AtomicU32;
+#[cfg(not(target_family = "wasm"))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{Builder, JoinHandle, Thread};
+use std::thread::Builder;
+#[cfg(not(target_family = "wasm"))]
+use std::thread::{JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 /// The least that a watcher rests between two looks. What the process comes to hold past its limit
@@ -226,6 +229,12 @@ fn said(file: &File, text: &mut [u8]) -> Option<usize> {
     // (the files are Linux's, so none opens on Windows; this only keeps the crate building there)
     #[cfg(windows)]
     return std::os::windows::fs::FileExt::seek_read(file, text, 0).ok();
+    // (a wasm module has no files at all, so none opens; this only keeps the crate building there)
+    #[cfg(not(any(unix, windows)))]
+    return {
+        let _ = (file, text);
+        None
+    };
 }
 
 fn number(file: &File) -> Option<u64> {
@@ -338,8 +347,10 @@ fn opened(named: &str, root: &Path) -> Arc<[Group]> {
 /// Tells the thread that waits in [`run`] that the work has ended, however it ended, and wakes it.
 /// (`JoinHandle::is_finished` would not do: it turns true only after this has been dropped, so the
 /// waiter, woken, would find it false and rest again.)
+#[cfg(not(target_family = "wasm"))]
 struct Wake(Thread, Arc<AtomicBool>);
 
+#[cfg(not(target_family = "wasm"))]
 impl Drop for Wake {
     fn drop(&mut self) {
         self.1.store(true, Ordering::Release);
@@ -352,27 +363,38 @@ impl Drop for Wake {
 /// is to end the process. (If `over` returns, the work is waited for and nothing more is looked at.)
 ///
 /// Until then this thread allocates nothing and takes no lock, so a host's work may `fork`.
+///
+/// A wasm module has no threads to make: there `work` runs on the calling thread, and nothing looks at
+/// what the module holds while it runs, since the system that would say is not there either (`resident`).
 pub fn run<T: Send + 'static>(
     thread: Builder,
     limit: u64,
     over: impl FnOnce(u64),
     work: impl FnOnce(Hold) -> T + Send + 'static,
 ) -> std::io::Result<std::thread::Result<T>> {
-    let (ended, hold) = (Arc::new(AtomicBool::new(false)), Hold::default());
-    let (wake, held_off) = (Wake(std::thread::current(), ended.clone()), hold.clone());
-    let working: JoinHandle<T> = thread.spawn(move || {
-        let _wake = wake;
-        work(hold)
-    })?;
-    while !ended.load(Ordering::Acquire) {
-        let held = resident().unwrap_or(0);
-        if held > limit {
-            held_off.during(|| over(held));
-            break;
-        }
-        std::thread::park_timeout(rest(held, limit));
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = (thread, limit, over);
+        Ok(Ok(work(Hold::default())))
     }
-    Ok(working.join())
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let (ended, hold) = (Arc::new(AtomicBool::new(false)), Hold::default());
+        let (wake, held_off) = (Wake(std::thread::current(), ended.clone()), hold.clone());
+        let working: JoinHandle<T> = thread.spawn(move || {
+            let _wake = wake;
+            work(hold)
+        })?;
+        while !ended.load(Ordering::Acquire) {
+            let held = resident().unwrap_or(0);
+            if held > limit {
+                held_off.during(|| over(held));
+                break;
+            }
+            std::thread::park_timeout(rest(held, limit));
+        }
+        Ok(working.join())
+    }
 }
 
 #[cfg(test)]

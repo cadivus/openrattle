@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 
 //! TRUSTED: nodes in memory. The proof's class `Raw` states what it assumes of this file:
 //! a node reads back as it was made, and a link or a cell holds only what was put there.
@@ -56,11 +57,113 @@ pub struct Cells {
     clean: usize,
 }
 
-#[cfg(all(not(miri), not(windows), not(target_os = "macos")))]
+#[cfg(all(
+    not(miri),
+    not(windows),
+    not(target_os = "macos"),
+    not(target_family = "wasm")
+))]
 unsafe extern "C" {
     fn mmap(at: usize, len: usize, prot: i32, flags: i32, fd: i32, offset: i64) -> usize;
     fn munmap(at: usize, len: usize) -> i32;
     fn madvise(at: usize, len: usize, advice: i32) -> i32;
+}
+
+#[cfg(all(not(miri), target_family = "wasm"))]
+use wasm::{madvise, mmap, munmap};
+
+/// A wasm module has no `mmap`: no address space is set aside before it is used, no address is chosen,
+/// and no page has a protection to change. So a mapping at an address of the system's choosing is an
+/// allocation of the whole, zeroed as a mapping is, and one asked for at a given address is granted
+/// while that range lies inside an allocation made before — which is how an arena would grow in place.
+/// DONTNEED writes zero, as it does on Linux; other advice, such as for large pages, changes no byte.
+#[cfg(all(not(miri), target_family = "wasm"))]
+mod wasm {
+    #![allow(unsafe_code)]
+
+    use std::sync::{Mutex, PoisonError};
+
+    /// Linux's MADV_DONTNEED, which `reset` asks for.
+    const DONTNEED: i32 = 4;
+
+    /// The allocations made here that are not given back yet, with their bytes: the ranges that a
+    /// mapping asked for at a given address may be granted inside.
+    static MADE: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+    /// At that address or nowhere, unless it is 0; `usize::MAX` if it fails.
+    ///
+    /// # Safety
+    /// The callers' contract, as for `mmap(2)`: the address is free, or 0.
+    pub unsafe fn mmap(at: usize, len: usize, _: i32, _: i32, _: i32, _: i64) -> usize {
+        if len == 0 {
+            // (`mmap` of nothing is EINVAL)
+            return usize::MAX;
+        }
+        if at != 0 {
+            let to = at.checked_add(len);
+            let made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+            let inside = made
+                .iter()
+                .any(|&(base, bytes)| at >= base && to.is_some_and(|to| to <= base + bytes));
+            return if inside { at } else { usize::MAX };
+        }
+        // SAFETY: the layout has a size above zero and a power-of-two alignment.
+        let p = unsafe { std::alloc::alloc_zeroed(layout(len)) };
+        if p.is_null() {
+            return usize::MAX;
+        }
+        let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+        made.push((p.addr(), len));
+        p.addr()
+    }
+
+    /// Gives back a whole mapping, or the tail of one from `at` on; -1 if nothing begins there.
+    ///
+    /// # Safety
+    /// The range lies in a mapping that nothing uses after `reset`.
+    pub unsafe fn munmap(at: usize, len: usize) -> i32 {
+        if len == 0 {
+            return 0;
+        }
+        let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+        match made.iter().position(|&(base, _)| base == at) {
+            Some(k) => {
+                let (base, bytes) = made.swap_remove(k);
+                drop(made);
+                // SAFETY: this is the allocation `alloc_zeroed` made, with the layout it used, and
+                // nothing reaches it now.
+                unsafe { std::alloc::dealloc(base as *mut u8, layout(bytes)) };
+                0
+            }
+            None if made.iter().any(|&(base, bytes)| {
+                at > base && at.checked_add(len).is_some_and(|to| to <= base + bytes)
+            }) =>
+            {
+                drop(made);
+                // SAFETY: the range lies in a mapping of this process, which the caller holds alone.
+                unsafe { std::ptr::write_bytes(at as *mut u8, 0, len) };
+                0
+            }
+            None => -1,
+        }
+    }
+
+    /// DONTNEED reads the range as zero, as on Linux; other advice changes no byte.
+    ///
+    /// # Safety
+    /// The range lies in a mapping of this process, the caller holding it alone.
+    pub unsafe fn madvise(at: usize, len: usize, advice: i32) -> i32 {
+        if advice != DONTNEED || len == 0 {
+            return 0;
+        }
+        // SAFETY: per the caller's contract; zero is what a fresh page reads.
+        unsafe { std::ptr::write_bytes(at as *mut u8, 0, len) };
+        0
+    }
+
+    fn layout(len: usize) -> std::alloc::Layout {
+        std::alloc::Layout::from_size_align(len, 8).expect("a mapping's size and alignment")
+    }
 }
 
 #[cfg(all(target_os = "macos", not(miri)))]
@@ -237,7 +340,7 @@ fn map(at: usize, len: usize) -> Option<usize> {
     // read and write; private, anonymous, not reserved
     // SAFETY: the address is a hint, so nothing that is mapped moves.
     let base = unsafe { mmap(at, len, 3, 0x4022, -1, 0) };
-    if base != usize::MAX && (at != 0 && base != at || (base + len) >> 48 != 0) {
+    if base != usize::MAX && (at != 0 && base != at || (base as u64 + len as u64) >> 48 != 0) {
         // SAFETY: it was made just now.
         unsafe { munmap(base, len) };
         return None;
@@ -482,7 +585,7 @@ fn full() -> ! {
 
 #[inline(always)]
 fn node(a: &mut Arena, before: usize, label: T, aux: u64, top: u64, weight: u8, kids: &[T]) -> T {
-    if (kids.len() | before) >> 32 != 0 || top >> 24 != 0 {
+    if (kids.len() as u64 | before as u64) >> 32 != 0 || top >> 24 != 0 {
         full()
     }
     if 8 * (before + 3 + kids.len()) > a.end.wrapping_sub(a.next) {
@@ -506,7 +609,7 @@ fn node(a: &mut Arena, before: usize, label: T, aux: u64, top: u64, weight: u8, 
 fn short_node(a: &mut Arena, label: T, mask: u64, weight: u8, kids: &[T]) -> T {
     let at = (a.next - 12).max(a.base);
     let next = at + 8 * (3 + kids.len());
-    if kids.len() >> 32 != 0 {
+    if kids.len() as u64 >> 32 != 0 {
         full()
     }
     if next > a.end {
@@ -568,13 +671,13 @@ pub fn open_node(
     list: &Vec<usize>,
 ) -> T {
     let label = leaf(tag, flags, 0);
-    assert!(label.0 & OPEN != 0 && loose >> 32 == 0);
+    assert!(label.0 & OPEN != 0 && (loose as u64) >> 32 == 0);
     if a.task | aux | top | mask >> 24 == 0 && loose == bits(mask) && list.is_empty() {
         return short_node(a, label, mask, weight, kids);
     }
     let t = node(a, 2 + list.len().div_ceil(2), label, aux, top, weight, kids);
     write(t, -1, mask);
-    write(t, -2, (list.len() << 32 | loose) as u64);
+    write(t, -2, (list.len() as u64) << 32 | loose as u64);
     list.iter()
         .enumerate()
         .for_each(|(k, &x)| write_half(t, -5 - k as isize, x as u64));

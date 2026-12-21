@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by the Open Rattle contributors, 2026.
 
 //! The one file with `unsafe`: memory that is mapped and committed as it is needed, a machine kept with what it borrows, and a
 //! borrow that is lent to it for a call.
@@ -187,6 +188,130 @@ mod libc {
             GetSystemInfo(system.as_mut_ptr());
             i64::from(system.assume_init().page)
         }
+    }
+}
+
+/// wasm32 has neither `mmap` nor `VirtualAlloc`: there is no address space to set aside before it is
+/// used, no protection to change, and no address to choose. So what `mmap` asks for at an address of the
+/// system's choosing is an allocation of the whole, zeroed as a mapping is, and one asked for at a given
+/// address is granted while that range lies inside an allocation made before — the heaps below grow in
+/// place that way. `madvise`'s three kinds all mean here what they mean on Linux: the pages given back
+/// read as zero, and those asked for are there, being already touched or about to be. (The judge's
+/// `raw.rs` has the same three for the kernel.)
+#[cfg(all(not(any(unix, windows)), not(miri)))]
+mod libc {
+    #![allow(unsafe_code)]
+
+    use std::sync::{Mutex, PoisonError};
+
+    pub use std::ffi::{c_int, c_void};
+
+    pub const MAP_FAILED: *mut c_void = std::ptr::without_provenance_mut(usize::MAX);
+    pub const MAP_PRIVATE: c_int = 0;
+    pub const MAP_ANON: c_int = 0;
+    pub const MAP_NORESERVE: c_int = 0;
+    pub const PROT_READ: c_int = 0;
+    pub const PROT_WRITE: c_int = 0;
+    pub const MADV_FREE: c_int = 0;
+    pub const RLIMIT_AS: c_int = 0;
+    pub const RLIMIT_DATA: c_int = 1;
+    pub const _SC_PAGESIZE: c_int = 0;
+
+    /// The granularity that a module's memory grows in.
+    const PAGE: usize = 64 << 10;
+
+    /// What a mapping of that many bytes may hold: every byte of a module's memory, since past 4 GiB there is none.
+    const ROOM: u64 = 1 << 32;
+
+    #[expect(non_camel_case_types)]
+    pub struct rlimit {
+        pub rlim_cur: u64,
+        pub rlim_max: u64,
+    }
+
+    /// The allocations made here that are not given back yet, with their bytes: the ranges that a
+    /// `mmap` at a given address may be granted inside.
+    static MADE: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+    pub unsafe fn getrlimit(_: c_int, limit: *mut rlimit) -> c_int {
+        // SAFETY: it writes to `limit` alone, which the caller lends.
+        unsafe {
+            (*limit).rlim_cur = ROOM;
+            (*limit).rlim_max = ROOM;
+        }
+        0
+    }
+
+    pub unsafe fn sysconf(_: c_int) -> i64 {
+        PAGE as i64
+    }
+
+    /// Zeroed memory of `len` bytes, at the address `at` if that lies inside a mapping made before.
+    ///
+    /// # Safety
+    /// The arguments are the caller's, as for `mmap(2)`.
+    pub unsafe fn mmap(
+        at: *mut c_void,
+        len: usize,
+        _prot: c_int,
+        _flags: c_int,
+        _fd: c_int,
+        _offset: i64,
+    ) -> *mut c_void {
+        if len == 0 {
+            // (`mmap` of nothing is EINVAL)
+            return MAP_FAILED;
+        }
+        if !at.is_null() {
+            let (from, to) = (at.addr(), at.addr().checked_add(len));
+            let made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+            let inside = made
+                .iter()
+                .any(|&(base, bytes)| from >= base && to.is_some_and(|to| to <= base + bytes));
+            return if inside { at } else { MAP_FAILED };
+        }
+        // SAFETY: the layout has a size above zero and a power-of-two alignment.
+        let p = unsafe { std::alloc::alloc_zeroed(layout(len)) };
+        if p.is_null() {
+            return MAP_FAILED;
+        }
+        let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+        made.push((p.addr(), len));
+        p.cast()
+    }
+
+    /// Gives back the mapping that begins at `at`, if that is a whole one.
+    ///
+    /// # Safety
+    /// `at` is a mapping `mmap` made and nothing uses it after.
+    pub unsafe fn munmap(at: *mut c_void, len: usize) -> c_int {
+        if len == 0 {
+            return 0;
+        }
+        let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(k) = made.iter().position(|&(base, _)| base == at.addr()) else {
+            return 0;
+        };
+        let (base, bytes) = made.swap_remove(k);
+        drop(made);
+        // SAFETY: this mapping is the one that `alloc_zeroed` made, with the layout it used, and
+        // nothing reaches it now.
+        unsafe { std::alloc::dealloc(base as *mut u8, layout(bytes)) };
+        0
+    }
+
+    /// Reads the `len` bytes at `at` as zero: given back or asked for, they are what they are on Linux.
+    ///
+    /// # Safety
+    /// The range lies in a mapping of this process.
+    pub unsafe fn madvise(at: *mut c_void, len: usize, _how: c_int) -> c_int {
+        // SAFETY: per the caller's contract; what is written is zero, the value a fresh page reads.
+        unsafe { std::ptr::write_bytes(at.cast::<u8>(), 0, len) };
+        0
+    }
+
+    fn layout(len: usize) -> std::alloc::Layout {
+        std::alloc::Layout::from_size_align(len, 8).expect("a mapping's size and alignment")
     }
 }
 
