@@ -11,6 +11,7 @@ use antt_terms::data::DataSig;
 use antt_terms::error::Part;
 use antt_terms::globals::{ItemRef, PreparedItem};
 use antt_terms::level::Level;
+use antt_terms::moment::Moment;
 use antt_terms::prelude::{BUILT_IN, NAMES};
 use antt_terms::store::{FixedState, Limits, Resource};
 use antt_terms::syntax::Tm;
@@ -29,7 +30,6 @@ use std::hash::{BuildHasher, RandomState};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::*};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
-use std::time::Instant;
 
 /// In the place of an item's number.
 const NONE: u32 = u32::MAX;
@@ -126,7 +126,7 @@ struct Work {
 }
 
 /// The name of the item that a thread is checking (empty if none), and since when.
-type Hand = Arc<Mutex<(String, Instant)>>;
+type Hand = Arc<Mutex<(String, Moment)>>;
 
 /// What can be told if the process is stopped: what its threads are checking, and what was said of the bodies that met a limit.
 #[derive(Default)]
@@ -145,7 +145,7 @@ impl Busy {
     pub fn now(&self) -> (Vec<(u64, String)>, BTreeSet<String>) {
         let (hands, met) = locked(&self.0).clone();
         let hands = hands.iter().map(|it| locked(it).clone());
-        let mut hands = Vec::from_iter(hands.map(|it| (it.1.elapsed().as_secs(), it.0)));
+        let mut hands = Vec::from_iter(hands.map(|it| (it.1.since().as_secs(), it.0)));
         hands.retain(|it| !it.1.is_empty());
         hands.sort_by(|a, b| b.cmp(a));
         (hands, met)
@@ -635,7 +635,7 @@ impl<'a> All<'a> {
         let turn = RwLock::new(());
         let lock = || locked(&work);
         let hand = |stack: StackBudget| {
-            let at_work = Arc::new(Mutex::new((String::new(), Instant::now())));
+            let at_work = Arc::new(Mutex::new((String::new(), Moment::now())));
             locked(&how.busy.0).0.push(at_work.clone());
             let (mut door, mut told) = (how.kernel.connect(), Told::default());
             let (mut out, mut said, mut sized) = (Vec::new(), Vec::new(), Told::default());
@@ -652,7 +652,7 @@ impl<'a> All<'a> {
                 (m.file).write(at, sends, &m.targets, (&mut told, true), &mut out)?;
                 let (name, mut shown) = (m.file.names[it.names.start].0, locked(&at_work));
                 shown.0.push_str(name);
-                shown.1 = Instant::now();
+                shown.1 = Moment::now();
                 drop(shown);
                 let beside = turn.read();
                 let mut whole = door.exchange(&out, stack.floor(), &mut said);

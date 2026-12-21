@@ -194,13 +194,13 @@ fn admit_on_trust(
         let mut worker = checking.worker(stack);
         let mut items = items.into_iter();
         for item in items.by_ref() {
-            let t = std::time::Instant::now();
+            let t = antt_terms::moment::Moment::now();
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 worker.admit_trusted(grant, item)
             }));
             match outcome {
                 Ok(Ok(())) => fates.push(Checked::Admitted {
-                    micros: t.elapsed().as_micros(),
+                    micros: t.since().as_micros(),
                     cost: TaskCost::default(),
                 }),
                 Ok(Err(error)) => {
@@ -208,7 +208,7 @@ fn admit_on_trust(
                         // (only the scope pass ran, which shows no term)
                         error: Refusal::of_words(error),
                         unworded: false,
-                        micros: t.elapsed().as_micros(),
+                        micros: t.since().as_micros(),
                         cost: TaskCost::default(),
                     });
                     break;
@@ -609,11 +609,11 @@ impl<G: std::borrow::BorrowMut<Globals>> Session<G> {
         under: &str,
         admit: Admit<'_>,
     ) -> Result<Outcome, FrontError> {
-        let t_prepare = std::time::Instant::now();
+        let t_prepare = antt_terms::moment::Moment::now();
         let (bodyless, numbering) = (self.bodyless.clone(), self.numbering);
         let globals = table_mut(&mut self.globals);
         let decoded = crate::binary::decode(bytes, globals, under, &bodyless, numbering);
-        self.stats.preparing = t_prepare.elapsed();
+        self.stats.preparing = t_prepare.since();
         self.admit_decoded(decoded, admit)
     }
 
@@ -701,7 +701,7 @@ impl<G: std::borrow::BorrowMut<Globals>> Session<G> {
 
     fn load_inner(&mut self, src: &str, admit: Admit<'_>) -> Result<Outcome, FrontError> {
         // ---- Phase A: parse, scope, prepare — the whole file, nothing checked ----
-        let t_prepare = std::time::Instant::now();
+        let t_prepare = antt_terms::moment::Moment::now();
         let mut declared = Declared::default();
         let mut kernel_items: Vec<PreparedItem> = Vec::new();
         let mut prepared: Vec<Prepared> = Vec::new();
@@ -709,7 +709,7 @@ impl<G: std::borrow::BorrowMut<Globals>> Session<G> {
         let halted: Option<FrontError> = self
             .prepare_all(src, &mut declared, &mut kernel_items, &mut prepared)
             .err();
-        self.stats.preparing = t_prepare.elapsed();
+        self.stats.preparing = t_prepare.since();
         let outcome = self.admit_prepared(Some(src), kernel_items, prepared, admit)?;
         match halted {
             Some(e) => Err(e),

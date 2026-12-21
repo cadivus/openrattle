@@ -1,0 +1,12 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+# Modified by the Open Rattle contributors, 2026.
+
+# A wasm module's stack is a region of its own memory, sized when the module is linked, not a thread's
+# 1 GiB reservation: the reader and the checker recurse as deep as the terms they are given, so the
+# region is 16 MiB rather than the 1 MiB rustc links by default. The checker measures what it may use
+# against this figure (antt-core's `STACK`), and a pass that comes near it is refused rather than
+# overflowing into the rest of the module's memory. It is set for this target alone, so a native build
+# reads none of it.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=16777216"]

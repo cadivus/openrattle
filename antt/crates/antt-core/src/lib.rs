@@ -33,7 +33,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 const USAGE: &str = "usage: antt-core [--kernel proved|new|both] [-j N] [--step-limit N] [--memory-limit SIZE] [--stack-size SIZE] [--arena-nodes N] [--process-memory SIZE] [--allow-native-ext EXT,…] [--allow-axioms NAME,…] [--show NAME]… [--hashes] INPUT…; \
     an INPUT is a file X.core.antt, a folder of .oantt files or an archive X.a; exit status 0 checked, 1 refused, 2 called wrongly or a file could not be read, 3 a limit was met";
@@ -76,8 +76,28 @@ fn counted(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
+/// Where a pass prints: the standard output, or the buffer that [`check_texts`] lends it, taken for the pass.
+static SAID: Mutex<Option<String>> = Mutex::new(None);
+
 fn say(line: String) -> Result<(), Failed> {
-    writeln!(std::io::stdout(), "{line}").map_err(|e| (2, format!("standard output: {e}")))
+    let mut said = SAID.lock().unwrap_or_else(PoisonError::into_inner);
+    match &mut *said {
+        None => {
+            writeln!(std::io::stdout(), "{line}").map_err(|e| (2, format!("standard output: {e}")))
+        }
+        Some(text) => {
+            text.push_str(&line);
+            text.push('\n');
+            Ok(())
+        }
+    }
+}
+
+/// Whether a host lent a buffer for what a pass prints: such a pass ends by returning, since it has no process to end.
+fn lent() -> bool {
+    SAID.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
 }
 
 fn is_under_prim(name: &str) -> bool {
@@ -97,8 +117,40 @@ struct Asked {
     allowed: String,
     shown: Vec<String>,
     hashes: bool,
-    files: Vec<String>,
+    inputs: Vec<Input>,
     busy: Arc<Busy>,
+}
+
+/// An input: a path that the command line named, or a name and a text that a host gave ([`check_texts`]).
+enum Input {
+    Path(String),
+    Text { name: String, text: String },
+}
+
+impl Input {
+    /// The name a pass prints for it, as `--show` and a refusal name an input.
+    fn name(&self) -> &str {
+        match self {
+            Input::Path(it) => it,
+            Input::Text { name, .. } => name,
+        }
+    }
+
+    /// Whether it is a core text, which a session reads itself, or else a folder or archive of checked files.
+    fn is_core(&self) -> bool {
+        match self {
+            Input::Text { .. } => true,
+            Input::Path(it) => it.ends_with(".core.antt"),
+        }
+    }
+
+    /// Its text, for an input that is a core text.
+    fn text(&self) -> Result<String, Failed> {
+        match self {
+            Input::Path(it) => text_of(it),
+            Input::Text { text, .. } => Ok(text.clone()),
+        }
+    }
 }
 
 /// Kernels beside the two that are built in, by the words that `--kernel` takes for them.
@@ -145,10 +197,10 @@ fn asked(more: More) -> Result<Asked, Failed> {
             "--hashes" => it.hashes = true,
             "--help" => return Err((2, USAGE.into())),
             _ if a.starts_with('-') => return Err((2, format!("{a} is no option; {USAGE}"))),
-            _ => it.files.push(a),
+            _ => it.inputs.push(Input::Path(a)),
         }
     }
-    (!it.files.is_empty())
+    (!it.inputs.is_empty())
         .then_some(it)
         .ok_or((2, USAGE.into()))
 }
@@ -293,16 +345,17 @@ fn in_order(asked: &Asked, (g, pool, far, proved): Begun) -> Result<(), Failed> 
     };
     let (mut g, mut missing) = (before(g, client), files::Missing::default());
     built_in::load(&mut g, &pool).map_err(|e| refused("a built-in text", e))?;
-    for file in &asked.files {
+    for input in &asked.inputs {
+        let file = input.name();
         let (defs, datas) = (g.defs().iter().count(), g.datas().iter().count());
         let before = [defs, datas, g.records().iter().count()];
-        if file.ends_with(".core.antt") {
-            (Session::on_globals(&mut g).load_on(&text_of(file)?, &pool, Schedule::Fifo))
+        if input.is_core() {
+            (Session::on_globals(&mut g).load_on(&input.text()?, &pool, Schedule::Fifo))
                 .map_err(|e| refused(&format!("{file:?}"), e))?;
         } else {
-            let input = files::input(file, pool.helpers() + 1, &mut missing)?;
-            input.check_in_layers(&mut g, &pool)?;
-            say(input.line(false, 0))?;
+            let read = files::input(file, pool.helpers() + 1, &mut missing)?;
+            read.check_in_layers(&mut g, &pool)?;
+            say(read.line(false, 0))?;
         }
         what_came(&g, before).map_err(|why| (1, format!("{file:?}: {why}")))?;
     }
@@ -317,9 +370,9 @@ fn check(
 ) -> Result<Result<(), Failed>, Fell> {
     let threads = if alone { 1 } else { pool.helpers() + 1 };
     let mut missing = files::Missing::default();
-    let inputs = (asked.files.iter()).map(|file| match file.ends_with(".core.antt") {
-        true => text_of(file).map(Err),
-        false => files::input(file, threads, &mut missing).map(Ok),
+    let inputs = (asked.inputs.iter()).map(|input| match input.is_core() {
+        true => input.text().map(Err),
+        false => files::input(input.name(), threads, &mut missing).map(Ok),
     });
     let inputs = inputs.collect::<Result<Vec<_>, _>>().map_err(Fell::Said)?;
     let mut g = before(g, Client::of(Box::new(Yes)));
@@ -425,7 +478,10 @@ fn check_and_tell(asked: Asked, more: More, stack: StackBudget) -> Result<(), Fa
         let (mut later, mut alone) = (true, asked.jobs.unwrap_or(1) == 1);
         let fell = loop {
             match check(&asked, begun()?, ([later, alone, tells], &mut left)) {
-                Ok(ended) => break ended.map(|()| None)?,
+                Ok(ended) => {
+                    ended?;
+                    break None;
+                }
                 Err(Fell::Opened) => assert!(std::mem::take(&mut later), "no body was held back"),
                 Err(Fell::Crowded(_)) if !alone => alone = true,
                 Err(Fell::Full(why)) => return Err(why),
@@ -434,6 +490,10 @@ fn check_and_tell(asked: Asked, more: More, stack: StackBudget) -> Result<(), Fa
         };
         if let Some(why) = fell {
             return in_order(&asked, begun()?).and(Err(why));
+        }
+        if tells && left == 0 {
+            // (a pass that was told is the end of it: there is nothing left to say, and nothing to end)
+            return Ok(());
         }
     }
     let why = format!(
@@ -534,8 +594,98 @@ fn tell(
         return Err((3, why));
     }
     say("passed".into())?;
+    if lent() {
+        // (a host reads what was printed, so there is a pass to return from)
+        return Ok(());
+    }
     // (freeing the session would take seconds)
     std::process::exit(0)
+}
+
+/// The stack a pass runs on where no thread was made for it: a wasm module's stack is a region of its own
+/// memory, so its size is the one the module was linked with (`-zstack-size`, `.cargo/config.toml`), and
+/// the budget below is measured against that instead of [`antt_terms::STACK_BYTES`].
+#[cfg(target_family = "wasm")]
+const STACK: usize = 16 << 20;
+
+/// What a pass said, for a host that has no files to print into: see [`check_texts`].
+pub struct Told {
+    /// The status [`run`] would have ended with; 4 if a pass panicked, which is a bug in antt; 5 if a text was not UTF-8.
+    pub status: u8,
+    /// The lines a pass printed, each with its newline.
+    pub said: String,
+    /// The message the pass would have written to the standard error, if it did not pass.
+    pub why: Option<String>,
+}
+
+/// Checks texts that a host holds, each with the name to print for it, as [`run`] checks the files that the command line names: what the pass printed, and why it ended as it did.
+///
+/// Nothing is written to the standard output or error, no process is ended, and the texts are core texts (`.core.antt`), which is what a text that a host gives can be. The kernel is the one [`run`] would take by default here, and the limits are the defaults.
+pub fn check_texts(texts: &[(String, String)]) -> Told {
+    // (a pass silences the panic that counts a limit, as `run` does)
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic| {
+        if !panic.payload().is::<ResourceLimitExceeded>() {
+            hook(panic)
+        }
+    }));
+    let asked = Asked {
+        // (a module's memory is 4 GiB at most and a reservation there is taken whole, so the memory a task
+        // may take is set for a browser tab rather than the 8 GiB a task is given on a process)
+        #[cfg(target_family = "wasm")]
+        bytes: Some(256 << 20),
+        inputs: (texts.iter())
+            .map(|(name, text)| Input::Text {
+                name: name.clone(),
+                text: text.clone(),
+            })
+            .collect(),
+        ..Asked::default()
+    };
+    *SAID.lock().unwrap_or_else(PoisonError::into_inner) = Some(String::new());
+    #[cfg(target_family = "wasm")]
+    let stack = StackBudget::at_thread_entry(STACK);
+    #[cfg(not(target_family = "wasm"))]
+    let stack = StackBudget::at_thread_entry(antt_terms::STACK_BYTES);
+    let ended = catch_unwind(AssertUnwindSafe(|| {
+        antt_terms::store::catch_resource_limit(|| check_and_tell(asked, &[], stack))
+    }));
+    let said = SAID
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+        .unwrap_or_default();
+    match ended {
+        Ok(Ok(Ok(()))) => Told {
+            status: 0,
+            said,
+            why: None,
+        },
+        Ok(Ok(Err((status, why)))) => Told {
+            status,
+            said,
+            why: Some(why),
+        },
+        Ok(Err(limit)) => Told {
+            status: 3,
+            said,
+            why: Some(in_words(&limit).to_string()),
+        },
+        Err(panic) => Told {
+            status: 4,
+            said,
+            why: Some(format!("antt panicked: {}", panicked(&*panic))),
+        },
+    }
+}
+
+/// What a panic said, for a host that reads it as a message rather than as a backtrace.
+fn panicked(panic: &(dyn std::any::Any + Send)) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|it| (*it).to_string())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "a panic without a message".into())
 }
 
 /// The whole program.
@@ -576,7 +726,8 @@ pub fn run(more: More) -> ! {
         antt_terms::store::catch_resource_limit(|| check_and_tell(asked, more, stack))
     });
     match ended {
-        Ok(Ok(Ok(ended))) => end(ended.expect_err("a pass ends the process")),
+        Ok(Ok(Ok(Ok(())))) => std::process::exit(0),
+        Ok(Ok(Ok(Err(why)))) => end(why),
         Ok(Ok(Err(limit))) => end((3, in_words(&limit).to_string())),
         Ok(Err(panic)) => std::panic::resume_unwind(panic),
         Err(e) => end((
