@@ -129,7 +129,7 @@ function move(it, by) {
 async function run() {
   const button = el("check");
   button.disabled = true;
-  el("status").textContent = "checking…";
+  el("status").textContent = "checking...";
   el("status").className = "";
   try {
     await checker();
@@ -156,7 +156,16 @@ async function first() {
 el("check").addEventListener("click", run);
 el("add").addEventListener("click", async () => {
   const name = el("sample").value;
+  if (name === "__new__") {
+    addInput("new.core.antt", "");
+    return;
+  }
   addInput(name, await (await fetch(`samples/${name}`)).text());
+});
+el("clear").addEventListener("click", () => {
+  inputs.forEach((it) => it.el.remove());
+  inputs.length = 0;
+  renumber();
 });
 el("inputs").addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === "Enter") run();

@@ -46,6 +46,7 @@
     <div class="bar">
       <button id="check" type="button">Check all</button>
       <select id="sample" aria-label="sample texts">
+        <option value="__new__">➕ New empty file</option>
         <option value="nat.core.antt">nat.core.antt</option>
         <option value="list.core.antt">list.core.antt (needs nat first)</option>
         <option value="length.core.antt">length.core.antt</option>
@@ -54,6 +55,7 @@
         <option value="unbound.core.antt">unbound.core.antt (a refusal)</option>
       </select>
       <button id="add" type="button" class="icon" title="add the chosen sample below">+ add</button>
+      <button id="clear" type="button" title="remove all inputs">Clear all</button>
       <span id="status">starting</span>
     </div>
     <div id="inputs"></div>
