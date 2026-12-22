@@ -2,7 +2,7 @@
 
 **[Try it live → https://cadivus.github.io/openrattle-wasm/](https://cadivus.github.io/openrattle-wasm/)**
 
-This repository hosts a WebAssembly build of **AnTT** (the dependent type theory and proof assistant from Open Rattle) that runs entirely in your browser. No installation required - write and check AnTT proofs directly on the web.
+This repository hosts a WebAssembly build of **AnTT** (the dependent type theory and proof assistant from Open Rattle) that runs entirely in your browser. No installation required — write and check AnTT proofs directly on the web.
 
 ## What this is
 
@@ -20,3 +20,9 @@ This project builds on **Open Rattle** — the community fork of Anthropic's Rat
 ## License
 
 Apache-2.0 (matching Open Rattle). See [LICENSE](LICENSE).
+
+---
+
+## Disclaimer
+
+This project is **not affiliated with, endorsed by, or related to Anthropic PBC**. It is a community effort built on **Open Rattle** (https://github.com/openrattleorg/rattle), which is a community fork of Anthropic's original Rattle language. All code here is under the Apache-2.0 license.

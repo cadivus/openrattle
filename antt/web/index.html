@@ -13,6 +13,7 @@
   header { display: flex; align-items: baseline; gap: .75rem; padding: .9rem 1.2rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   h1 { margin: 0; font-size: 1rem; font-weight: 650; letter-spacing: .01em; }
   header p { margin: 0; color: var(--ink); font-size: .85rem; }
+  header .disclaimer { margin: .5rem 0 0; font-size: .75rem; color: var(--ink); opacity: .8; }
   main { display: grid; grid-template-columns: 1.1fr 1fr; height: calc(100vh - 3.1rem); }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; height: auto; } }
   section { display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--line); }
@@ -40,6 +41,7 @@
 <header>
   <h1>AnTT in the browser</h1>
   <p>the checker, built for wasm32 and asked by this page — core texts in the order below, and what the pass said</p>
+  <p class="disclaimer">Not affiliated with, endorsed by, or related to Anthropic PBC. Built on <a href="https://github.com/openrattleorg/rattle">Open Rattle</a> (community fork).</p>
 </header>
 <main>
   <section>
