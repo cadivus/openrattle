@@ -1,0 +1,5 @@
+-- One more text over the two above: ℕ, List and their constructors are theirs,
+-- so this text is checked after nat.core.antt and list.core.antt.
+
+single : ℕ → List ℕ
+single = λ n. cons n nil
