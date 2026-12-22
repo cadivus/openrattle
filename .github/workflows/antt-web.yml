@@ -1,0 +1,75 @@
+# Copyright 2026 Anthropic PBC
+# SPDX-License-Identifier: Apache-2.0
+# Modified by the Open Rattle contributors, 2026.
+#
+# The browser demo (antt/web, docs/building-for-wasm.md) as GitHub Pages: a push to this branch that
+# touches the page or a crate under it builds the wasm module and publishes the page. Nothing built is
+# committed — the module is an artifact of the run, never a file in the tree.
+#
+# Two things on the repository, once:
+#   * Actions enabled (a fork asks before it runs anything: the banner in the Actions tab).
+#   * Settings → Pages → Source: "GitHub Actions". `enablement: true` cannot do this with GITHUB_TOKEN,
+#     which is why it is a click; the `github-pages` environment below is made by the first run.
+name: antt web
+
+on:
+  push:
+    branches: [antt-wasm]
+    paths:
+      - "antt/web/**"
+      - "antt/crates/antt-web/**"
+      - "antt/crates/antt-core/**"
+      - "antt/crates/antt-terms/**"
+      - "antt/crates/antt-text/**"
+      - "antt/crates/antt-bytes/**"
+      - "antt/crates/antt-ide/**"
+      - "antt/crates/antt-appendvec/**"
+      - "antt/crates/antt-meter/**"
+      - "antt/crates/antt-native/**"
+      - "antt/kernels/**"
+      - "antt/Cargo.toml"
+      - "antt/Cargo.lock"
+      - "antt/rust-toolchain.toml"
+      - "antt/.cargo/config.toml"
+      - ".github/workflows/antt-web.yml"
+  workflow_dispatch:
+
+# The deploy needs to write Pages and to prove who it is; nothing else.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deploy at a time, and a queued one is not cancelled by the next push.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The toolchain is the one antt/rust-toolchain.toml pins, which rustup installs from that file. The
+      # module needs the wasm32 target, and web/build.sh builds the standard library from source
+      # (`-Zbuild-std=std,panic_unwind`, so that a limit comes back as a message), which needs rust-src.
+      - name: the wasm32 target and the standard library's source
+        working-directory: antt
+        run: |
+          rustup target add wasm32-unknown-unknown
+          rustup component add rust-src
+      - name: the module, and the page beside it
+        working-directory: antt
+        run: ./web/build.sh --release
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: antt/web
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: pages
