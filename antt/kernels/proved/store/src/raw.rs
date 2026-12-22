@@ -79,8 +79,6 @@ use wasm::{madvise, mmap, munmap};
 /// DONTNEED writes zero, as it does on Linux; other advice, such as for large pages, changes no byte.
 #[cfg(all(not(miri), target_family = "wasm"))]
 mod wasm {
-    #![allow(unsafe_code)]
-
     use std::sync::{Mutex, PoisonError};
 
     /// Linux's MADV_DONTNEED, which `reset` asks for.

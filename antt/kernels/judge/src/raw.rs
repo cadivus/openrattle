@@ -262,8 +262,6 @@ mod libc {
 /// read as zero, and those asked for are there, being already touched or about to be.
 #[cfg(all(not(any(unix, windows)), not(miri)))]
 mod libc {
-    #![allow(unsafe_code)]
-
     use std::sync::{Mutex, PoisonError};
 
     pub use std::ffi::{c_int, c_void};
