@@ -1,2 +1,2 @@
-d5a67e32ae2f95362f713eed158694f033152c79b45e24a376e3d810f773a4e1
+15a2f97f3290883d8b91f05223269c28187c4264aadad2cec4bc1f5c313ec1eb
 Miri passed with this key (miri 0.1.0 (d453bdd8f0 2026-08-14), rustc 1.99.0-nightly (d453bdd8f 2026-08-14)): the tests under Stacked Borrows and under Tree Borrows, each with -Zmiri-permissive-provenance -Zmiri-symbolic-alignment-check -Zmiri-address-reuse-rate=0; those with threads over seeds 0..8. Written by kernels/proved/miri.sh; a claim by whoever ran it, which the gate checks for staleness and cannot check for truth.
