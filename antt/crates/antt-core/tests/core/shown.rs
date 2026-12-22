@@ -70,6 +70,24 @@ const B: &str = "data B : Type 0 where\n  t : B\n  f : B\n\n";
 const IS: &str = "data Is : B → Type 0 where\n  yes : (b : B) → Is b\n\n";
 const EQUIV: &str = "-- also mentioned, and defined by the kernel: \"Prim.Equiv\"\n";
 
+/// Two texts are checked in the order they are named, which is the only way a text imports one: a name that
+/// an earlier input declared is in scope, and one that a later input declares is not.
+#[test]
+fn an_input_reads_what_the_inputs_before_it_declared() {
+    let dir = Scratch::new("in-order");
+    let numbers = "data ℕ : Type 0 where\n  zero : ℕ\n  suc  : ℕ → ℕ\n\n";
+    let one = "one : ℕ\none = suc zero\n";
+    let (numbers, one) = (dir.put("a.core.antt", numbers), dir.put("b.core.antt", one));
+    ends(&[&numbers, &one], 0, &["checked: 2 items", "passed"]);
+    let (status, said) = core(&[&one, &numbers]);
+    assert_eq!(status, 1, "{said}");
+    assert!(
+        said.contains(&format!("{one:?}")),
+        "the first input is named:\n{said}"
+    );
+    assert!(said.contains("UnboundName"), "{said}");
+}
+
 #[test]
 fn a_statement_comes_after_all_that_it_mentions() {
     let dir = Scratch::new("shown");
