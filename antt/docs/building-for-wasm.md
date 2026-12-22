@@ -23,24 +23,33 @@ not meant to: `antt` and the elaborator, which need files and the cache, `antt-l
 ## The page
 
 `web/index.html`, `web/app.js` and `web/antt_web.wasm`, with sample texts in `web/samples/`. The page
-puts the text in the module's memory, has it checked, and shows what the pass said. `web/build.sh`
-makes the module and copies it beside the page (`--release` for an optimized one); `node web/test.js`
-runs the same calls without a browser and fails when a sample that should pass is refused. The page
-needs a server: a module cannot be fetched from a `file://` URL.
+holds a list of texts: they are checked top to bottom, and the arrows rearrange the list. That order is
+the import — a core text has no import statement, and a name is in scope if a text above it declared it —
+so the list is not sorted, and the page opens with two texts (`nat.core.antt`, then
+`list.core.antt`) of which the second needs the first: swapping them is one click, and the refusal names
+the input it was in.
 
-What a page calls — `crates/antt-process-sys`-style system calls of a module, in
-`crates/antt-web/src/host.rs`:
+`web/build.sh` makes the module and copies it beside the page (`--release` for an optimized one);
+`node web/test.js` runs the same calls without a browser and fails when a case ends otherwise than its
+order says it should. The page needs a server: a module cannot be fetched from a `file://` URL.
+
+What a page calls — the system calls of a module, in `crates/antt-web/src/host.rs`:
 
 | export | what it does |
 |---|---|
-| `antt_alloc(len)` | room for `len` bytes, for the host to write a text into |
-| `antt_check(at, len)` | checks the UTF-8 text there, keeps what the pass said, returns the status: 0 passed, 1 refused, 2 called wrongly, 3 a limit was met, 4 antt failed, 5 not UTF-8 |
+| `antt_alloc(len)` | room for `len` bytes, for the host to write its texts into |
+| `antt_check(at, len)` | checks the texts framed by those bytes, in the order of the frame, keeps what the pass said, and returns the status: 0 passed, 1 refused, 2 called wrongly, 3 a limit was met, 4 antt failed, 5 a text is not UTF-8 |
 | `antt_said_at()`, `antt_said_len()` | where that answer is, and how long it is |
 | `antt_free(at, len)` | gives the room back |
 
+The frame is a little-endian `u32` count, then for each text a `u32` name length, a `u32` text length, the
+name's bytes and the text's, both UTF-8 — `web/app.js` builds it in one allocation, `web/test.js` in
+`node`. The names are what a refusal prints, so a page should name each text after the file it came from.
+
 Behind `antt_check` is `antt_core::check_texts`, the checker the `antt-core` binary runs, which takes
 texts instead of files, prints into a buffer instead of the standard output, and returns instead of
-ending a process.
+ending a process. It checks them in the order it is given them, as the binary checks the inputs the
+command line names.
 
 ## What a module has instead of a system
 
@@ -97,9 +106,10 @@ with overflow checks, and a 32-bit build has run only under WebAssembly, as it s
 
 ## What is not there yet
 
-- **Files.** A page can hand the checker one core text. The import cache, `.oantt` folders and `ar`
-  archives are read through the file system, so they need a virtual one — or the page hands texts in
-  order, which `check_texts` already takes.
+- **Files.** A page can hand the checker as many core texts as it likes, in the order it likes, which is
+  what a core text's imports are. The import cache, `.oantt` folders and `ar` archives are read through
+  the file system (a folder walk, an archive header, a `File`), so they need one: `files::input` would
+  have to learn to take bytes. Until then a page cannot be handed a library that was checked once.
 - **The proved kernel.** `PROVED_KERNEL_RUNS_HERE` is false on wasm32, so the kernel a page gets is the
   main one (the judge). The proved kernel builds for the target now; whether it is what a verdict should
   rest on there is a decision about vouching, not about building.

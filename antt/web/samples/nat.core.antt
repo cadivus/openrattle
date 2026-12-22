@@ -1,0 +1,5 @@
+-- The numbers, declared once, for the texts that come after this one.
+
+data ℕ : Type 0 where
+  zero : ℕ
+  suc  : ℕ → ℕ

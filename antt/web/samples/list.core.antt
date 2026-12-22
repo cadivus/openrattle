@@ -1,0 +1,9 @@
+-- Lists over ℕ, which this text does not declare: an input sees what
+-- the inputs before it declared, so this one needs nat.core.antt first.
+
+data List (A : Type 0) : Type 0 where
+  nil  : List A
+  cons : A → List A → List A
+
+length : List ℕ → ℕ
+length = λ xs. elim List {0} ℕ (λ _. ℕ) zero (λ x _ n. suc n) xs
